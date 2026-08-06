@@ -1,0 +1,8 @@
+{
+  "repository": "codelit-io/sample-storefront",
+  "issueNumber": 142,
+  "issueTitle": "Preserve cart state after checkout retry",
+  "releaseBranch": "codelit/issue-142-cart-retry",
+  "patchPath": "src/cart/retry-state.ts",
+  "previewUrl": "https://sample-storefront-git-issue-142.vercel.app"
+}

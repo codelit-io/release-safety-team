@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "workflow": "agent-workflow/workflow.json",
+  "template": "autonomous-release-team",
+  "openInCodelit": "https://codelit.io/agents/autonomous-release-team?sample=1&source=github&utm_source=github&utm_medium=repository&utm_campaign=github_open_source&utm_content=release-safety-team"
+}

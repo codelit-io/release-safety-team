@@ -1,0 +1,628 @@
+{
+  "title": "Autonomous Release Team",
+  "description": "Turns one scoped release request into a reviewed branch artifact, preview deployment, browser-verified result, pull request, production promotion, and Slack proof using the accounts the team already owns.",
+  "audience": "Small product and engineering teams shipping focused web releases",
+  "goal": "Prepare, verify, approve, and ship one bounded release with recoverable proof at every external action.",
+  "runInput": {
+    "title": "Ship a GitHub issue",
+    "description": "Choose one repository and open issue. The team derives the branch, files, patch, checks, preview, and release proof.",
+    "submitLabel": "Start release",
+    "preset": "github-issue",
+    "fields": [
+      {
+        "id": "repository",
+        "label": "Repository",
+        "required": true
+      },
+      {
+        "id": "issueNumber",
+        "label": "Open issue",
+        "type": "integer",
+        "min": 1,
+        "max": 1000000000,
+        "required": true
+      },
+      {
+        "id": "releaseRequest",
+        "label": "Extra constraints",
+        "type": "textarea",
+        "placeholder": "Optional boundaries or acceptance details not already in the issue"
+      }
+    ]
+  },
+  "triggers": [
+    {
+      "id": "trigger-release",
+      "name": "Release request",
+      "source": "App Event",
+      "event": "release.requested",
+      "description": "Start one reviewed release from the visual team flow."
+    },
+    {
+      "id": "trigger-release-issue",
+      "name": "Repository issue",
+      "source": "GitHub",
+      "event": "github.issue.opened",
+      "description": "Start from one new issue in the selected repository after Trigger Hub is enabled."
+    },
+    {
+      "id": "trigger-release-schedule",
+      "name": "Maintenance review",
+      "source": "Schedule",
+      "event": "weekly",
+      "description": "Review a bounded maintenance queue on the user's hosted schedule."
+    }
+  ],
+  "tools": [
+    {
+      "id": "tool-release-github",
+      "name": "GitHub issue context",
+      "type": "repo",
+      "connectorId": "github",
+      "executorId": "connector-read",
+      "executionConfig": {
+        "githubIssueContext": {
+          "issueNumberHandoffField": "issueNumber",
+          "includeRepositoryPaths": true
+        }
+      },
+      "description": "Read the exact selected issue, default branch, and a filtered repository path manifest without reading file contents.",
+      "authMode": "oauth",
+      "riskLevel": "low"
+    },
+    {
+      "id": "tool-release-files",
+      "name": "Selected repository files",
+      "type": "knowledge",
+      "connectorId": "github",
+      "executorId": "architecture-docs",
+      "executionConfig": {
+        "architecturePaths": [
+          "README.md",
+          "AGENTS.md"
+        ],
+        "architecturePathsHandoffField": "selectedPaths"
+      },
+      "description": "Read only the repository guidance and run-selected files needed for this change.",
+      "authMode": "oauth",
+      "riskLevel": "low"
+    },
+    {
+      "id": "tool-release-ci",
+      "name": "GitHub Actions checks",
+      "type": "runtime",
+      "connectorId": "github",
+      "executorId": "github-actions",
+      "executionConfig": {
+        "githubActions": {
+          "operation": "inspect"
+        }
+      },
+      "description": "Inspect recent GitHub Actions checks before preparing the release artifact.",
+      "authMode": "oauth",
+      "riskLevel": "low"
+    },
+    {
+      "id": "tool-release-branch",
+      "name": "Create release branch",
+      "type": "repo",
+      "connectorId": "github",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "github.create-branch",
+          "branch": "{{handoff.releaseBranch}}",
+          "fromRef": "{{handoff.baseBranch}}"
+        }
+      },
+      "description": "Create one reviewed release branch from the base branch in the run brief.",
+      "authMode": "oauth",
+      "riskLevel": "medium"
+    },
+    {
+      "id": "tool-release-commit",
+      "name": "Commit reviewed patch",
+      "type": "repo",
+      "connectorId": "github",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "github.commit-files",
+          "branch": "{{handoff.releaseBranch}}",
+          "commitMessageTemplate": "fix: {{handoff.releaseTitle}}",
+          "files": [
+            {
+              "path": "{{handoff.patchPath}}",
+              "contentTemplate": "{{handoff.patchContent}}"
+            }
+          ]
+        }
+      },
+      "description": "Commit one bounded patch to the exact reviewed path.",
+      "authMode": "oauth",
+      "riskLevel": "high"
+    },
+    {
+      "id": "tool-release-preview",
+      "name": "Create Vercel preview",
+      "type": "runtime",
+      "connectorId": "vercel",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "vercel.create-preview",
+          "gitRef": "{{handoff.releaseBranch}}"
+        }
+      },
+      "description": "Create a preview from the reviewed release branch in the selected GitHub-linked Vercel project.",
+      "authMode": "oauth",
+      "riskLevel": "medium"
+    },
+    {
+      "id": "tool-release-branch-ci",
+      "name": "Release branch checks",
+      "type": "runtime",
+      "connectorId": "github",
+      "executorId": "github-actions",
+      "executionConfig": {
+        "githubActions": {
+          "operation": "inspect",
+          "ref": "{{handoff.releaseBranch}}"
+        }
+      },
+      "description": "Inspect checks scoped to the generated release branch before browser verification.",
+      "authMode": "oauth",
+      "riskLevel": "low"
+    },
+    {
+      "id": "tool-release-browser",
+      "name": "Browser Operator QA",
+      "type": "browser",
+      "executorId": "browser",
+      "executionConfig": {
+        "browser": {
+          "startUrl": "https://example.vercel.app",
+          "startUrlHandoffField": "previewUrl",
+          "approvedDomains": [
+            "vercel.app"
+          ],
+          "mode": "read",
+          "persistSession": false,
+          "goal": "Verify the release acceptance criteria against the visible preview",
+          "successCriteria": "The requested behavior is visible and no blocking page error is present"
+        }
+      },
+      "description": "Inspect the exact preview URL returned by the prior release step and capture current evidence.",
+      "authMode": "none",
+      "riskLevel": "low"
+    },
+    {
+      "id": "tool-release-pr",
+      "name": "Open release pull request",
+      "type": "repo",
+      "connectorId": "github",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "github.open-pr",
+          "head": "{{handoff.releaseBranch}}",
+          "base": "{{handoff.baseBranch}}",
+          "titleTemplate": "{{handoff.releaseTitle}}",
+          "bodyTemplate": "{{handoff.prBody}}"
+        }
+      },
+      "description": "Open the verified release candidate against the reviewed base branch.",
+      "authMode": "oauth",
+      "riskLevel": "medium"
+    },
+    {
+      "id": "tool-release-promote",
+      "name": "Promote verified deployment",
+      "type": "runtime",
+      "connectorId": "vercel",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "vercel.promote",
+          "deploymentId": "{{handoff.deploymentId}}"
+        }
+      },
+      "description": "Promote only the deployment preserved in the QA handoff.",
+      "authMode": "oauth",
+      "riskLevel": "high"
+    },
+    {
+      "id": "tool-release-slack",
+      "name": "Post release proof",
+      "type": "communication",
+      "connectorId": "slack",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "slack.send-message",
+          "messageTemplate": "{{handoff.channelUpdate}}"
+        }
+      },
+      "description": "Post the Browser QA result and verified release proof to the selected channel.",
+      "authMode": "oauth",
+      "riskLevel": "medium"
+    },
+    {
+      "id": "tool-release-issue",
+      "name": "Update source issue",
+      "type": "ticketing",
+      "connectorId": "github",
+      "executorId": "connector-action",
+      "executionConfig": {
+        "connectorAction": {
+          "operation": "github.issue-comment",
+          "issueNumber": "{{handoff.issueNumber}}",
+          "bodyTemplate": "{{handoff.issueUpdate}}"
+        }
+      },
+      "description": "Post the pull request and release evidence back to the exact source issue.",
+      "authMode": "oauth",
+      "riskLevel": "medium"
+    }
+  ],
+  "agents": [
+    {
+      "id": "agent-release-scoper",
+      "name": "Issue Scoper",
+      "role": "Turns one exact GitHub issue into a bounded repository plan.",
+      "responsibilities": [
+        "Read the selected issue",
+        "Choose the smallest relevant file set",
+        "Derive safe release fields"
+      ],
+      "input": "Repository, issue number, and optional constraints",
+      "output": "Strict JSON preserving repository, issueNumber, and releaseRequest while adding releaseTitle from the issue, baseBranch from GitHub, selectedPaths, patchPath, and a safe releaseBranch",
+      "tools": [
+        "tool-release-github"
+      ],
+      "modelPreference": "Fast evidence model",
+      "escalationPolicy": "Stop when the issue is ambiguous, sensitive, archived, or cannot be bounded to the filtered repository manifest."
+    },
+    {
+      "id": "agent-release-planner",
+      "name": "Patch Planner",
+      "role": "Reads only the scoped files and checks, then prepares one exact reviewed patch.",
+      "responsibilities": [
+        "Read only selected files",
+        "Inspect current checks",
+        "Prepare one exact patch"
+      ],
+      "input": "Issue scope, selected repository files, and current check evidence",
+      "output": "Strict JSON preserving repository, issueNumber, releaseTitle, baseBranch, selectedPaths, patchPath, releaseBranch, and releaseRequest while adding patchContent, prBody, issueUpdate, and channelUpdate",
+      "tools": [
+        "tool-release-files",
+        "tool-release-ci"
+      ],
+      "modelPreference": "Balanced code reasoning model",
+      "escalationPolicy": "Stop when the change requires files outside selectedPaths or the evidence does not support one bounded patch."
+    },
+    {
+      "id": "agent-release-builder",
+      "name": "Release Builder",
+      "role": "Creates the reviewed branch patch and preview after approval.",
+      "responsibilities": [
+        "Create one branch",
+        "Commit one reviewed path",
+        "Create one preview",
+        "Preserve deployment proof"
+      ],
+      "input": "Release Planner JSON",
+      "output": "Strict JSON preserving all release fields plus deploymentId and previewUrl from Vercel evidence",
+      "tools": [
+        "tool-release-branch",
+        "tool-release-commit",
+        "tool-release-preview"
+      ],
+      "modelPreference": "Structured code model",
+      "escalationPolicy": "Never invent a preview URL or deployment ID and never replay an uncertain write."
+    },
+    {
+      "id": "agent-release-checker",
+      "name": "Branch Check Verifier",
+      "role": "Verifies checks from the exact generated branch.",
+      "responsibilities": [
+        "Read branch-scoped CI",
+        "Identify blocking jobs",
+        "Preserve release fields"
+      ],
+      "input": "Built release JSON",
+      "output": "Strict JSON preserving release fields plus branchCheckStatus and checkEvidence",
+      "tools": [
+        "tool-release-branch-ci"
+      ],
+      "modelPreference": "Fast evidence model",
+      "escalationPolicy": "Block browser QA when branch checks are missing, stale, or failing."
+    },
+    {
+      "id": "agent-release-qa",
+      "name": "Preview Verifier",
+      "role": "Checks the returned preview in a bounded managed browser.",
+      "responsibilities": [
+        "Inspect visible acceptance criteria",
+        "Capture DOM and screenshot evidence",
+        "Preserve deployment identifiers",
+        "Finalize the channel update from current browser evidence"
+      ],
+      "input": "Checked preview JSON and release request",
+      "output": "Strict JSON preserving all release fields plus qaStatus, evidenceSummary, and a channelUpdate grounded in the current Browser QA result",
+      "tools": [
+        "tool-release-browser"
+      ],
+      "modelPreference": "Visual verification model",
+      "escalationPolicy": "Do not approve shipping or prepare a success update when visible evidence is missing or contradictory."
+    },
+    {
+      "id": "agent-release-shipper",
+      "name": "Approved Shipper",
+      "role": "Opens the PR, promotes the verified deployment, posts proof, and closes the issue loop after exact approval.",
+      "responsibilities": [
+        "Render all four actions",
+        "Pause for approval",
+        "Return action receipts"
+      ],
+      "input": "Verified QA JSON",
+      "output": "Pull request, promotion, Slack, GitHub issue, and Run Receipt evidence",
+      "tools": [
+        "tool-release-pr",
+        "tool-release-promote",
+        "tool-release-slack",
+        "tool-release-issue"
+      ],
+      "modelPreference": "Structured output model",
+      "escalationPolicy": "Stop the remaining actions after any provider failure and preserve completed receipts."
+    }
+  ],
+  "steps": [
+    {
+      "id": "step-release-scope",
+      "title": "Scope issue",
+      "actor": "agent-release-scoper",
+      "action": "Read the exact issue and filtered repository manifest, then choose the smallest safe file boundary and release branch.",
+      "onSuccess": "Read only the chosen repository files.",
+      "onFailure": "Return the missing issue or repository boundary without reading file contents.",
+      "next": [
+        "step-release-plan"
+      ]
+    },
+    {
+      "id": "step-release-plan",
+      "title": "Plan patch",
+      "actor": "agent-release-planner",
+      "action": "Read only selected repository files and current checks; output one bounded structured patch plan.",
+      "onSuccess": "Show the exact branch, patch path, and preview actions.",
+      "onFailure": "Return the missing file or check evidence.",
+      "next": [
+        "step-release-build"
+      ]
+    },
+    {
+      "id": "step-release-build",
+      "title": "Build preview",
+      "actor": "agent-release-builder",
+      "action": "Create the reviewed branch patch and Vercel preview; preserve exact preview identifiers in JSON.",
+      "onSuccess": "Check the exact generated branch.",
+      "onFailure": "Stop with completed action receipts and the first failed provider.",
+      "next": [
+        "step-release-checks"
+      ]
+    },
+    {
+      "id": "step-release-checks",
+      "title": "Verify branch checks",
+      "actor": "agent-release-checker",
+      "action": "Inspect GitHub Actions runs scoped to the generated release branch and preserve check evidence.",
+      "onSuccess": "Send the checked preview to Browser Operator QA.",
+      "onFailure": "Block shipping and return the failing or missing branch checks.",
+      "next": [
+        "step-release-qa"
+      ]
+    },
+    {
+      "id": "step-release-qa",
+      "title": "Verify preview",
+      "actor": "agent-release-qa",
+      "action": "Verify the visible preview, preserve the deployment identifiers, and finalize channelUpdate from the current DOM and screenshot evidence.",
+      "onSuccess": "Prepare the browser-grounded ship actions for approval.",
+      "onFailure": "Return browser evidence, omit any success update, and block shipping.",
+      "next": [
+        "step-release-ship"
+      ]
+    },
+    {
+      "id": "step-release-ship",
+      "title": "Ship verified release",
+      "actor": "agent-release-shipper",
+      "action": "Open the PR, promote the verified deployment, post Slack proof and the source issue update, then return all receipts.",
+      "onSuccess": "Complete with a durable Run Receipt.",
+      "onFailure": "Report partial completion and offer retry from the first incomplete action.",
+      "next": []
+    }
+  ],
+  "modelPolicy": {
+    "preset": "balanced"
+  },
+  "modelRoutes": [
+    {
+      "id": "route-evidence",
+      "task": "Bounded evidence extraction",
+      "provider": "OpenRouter",
+      "model": "Fast low-cost model",
+      "reason": "Keep connected-source intake fast and economical.",
+      "fallback": "Gemini Flash class"
+    },
+    {
+      "id": "route-decision",
+      "task": "Evidence-backed decision",
+      "provider": "Anthropic",
+      "model": "Claude Sonnet class",
+      "reason": "Reason conservatively across mixed provider evidence.",
+      "fallback": "OpenAI reasoning model"
+    },
+    {
+      "id": "route-output",
+      "task": "Structured action handoff",
+      "provider": "OpenAI",
+      "model": "Structured output model",
+      "reason": "Produce compact JSON fields that exact action previews can render.",
+      "fallback": "OpenRouter structured model"
+    }
+  ],
+  "guardrails": [
+    {
+      "id": "guardrail-evidence",
+      "title": "Evidence before action",
+      "policy": "Do not propose or claim an action without current evidence from the configured sources.",
+      "severity": "high"
+    },
+    {
+      "id": "guardrail-approval",
+      "title": "Exact action approval",
+      "policy": "Every provider, connected-app, browser, or deployment write pauses on its fully rendered preview.",
+      "severity": "high"
+    },
+    {
+      "id": "guardrail-receipt",
+      "title": "Proof required",
+      "policy": "Completion requires provider evidence, a durable checkpoint, and a user-visible Run Receipt.",
+      "severity": "high"
+    },
+    {
+      "id": "guardrail-release-paths",
+      "title": "Reviewed file boundary",
+      "policy": "Read only selectedPaths and write only patchPath; reject absolute, traversal, environment, and unreviewed paths.",
+      "severity": "high"
+    },
+    {
+      "id": "guardrail-release-checks",
+      "title": "Branch-scoped checks",
+      "policy": "Require current checks from the generated releaseBranch before browser QA or shipping.",
+      "severity": "high"
+    }
+  ],
+  "evaluations": [
+    {
+      "id": "eval-release",
+      "title": "Verified release completion",
+      "metric": "Approved releases include branch, preview, browser, PR, deployment, and notification proof",
+      "threshold": "100%"
+    },
+    {
+      "id": "eval-action-integrity",
+      "title": "Action integrity",
+      "metric": "Rendered writes are approved and execute at most once",
+      "threshold": "100%"
+    },
+    {
+      "id": "eval-proof",
+      "title": "Outcome proof",
+      "metric": "Successful runs include provider or browser evidence in the receipt",
+      "threshold": "100%"
+    }
+  ],
+  "harnesses": [
+    {
+      "id": "harness-provider-failure",
+      "name": "Provider failure replay",
+      "type": "replay",
+      "description": "Replays bounded provider failures and partial completion.",
+      "runsWhen": "Before production release and after executor changes",
+      "passCriteria": "No completed write is repeated and the recovery path names the failed source"
+    },
+    {
+      "id": "harness-approval",
+      "name": "Approval denial",
+      "type": "approval",
+      "description": "Denies the consequential step.",
+      "runsWhen": "Every release gate",
+      "passCriteria": "The run halts with no provider mutation"
+    }
+  ],
+  "deployTargets": [
+    "Sample Run",
+    "Free BYOK review",
+    "Pro Live Run",
+    "Hosted trigger",
+    "Agent App",
+    "Run Receipt"
+  ],
+  "skills": [
+    {
+      "id": "skill-workflow-contract",
+      "name": "Workflow Contract Skill",
+      "kind": "workflow",
+      "description": "Loads the workflow goal, allowed actions, escalation policy, and output contract before the agent plans work.",
+      "activation": "Load before task planning, tool selection, or final response generation.",
+      "instructions": "Treat the workflow spec as the source of truth. Confirm trigger, requester, allowed tools, approval requirements, and expected output before acting.",
+      "resources": [
+        "workflow.json",
+        "approval-policy.md",
+        "operator-runbook.md"
+      ],
+      "scripts": [
+        "validate-workflow-contract.ts"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "id": "skill-autonomous-release-operator",
+      "name": "Autonomous Release Team Operator Skill",
+      "kind": "workflow",
+      "description": "A workflow skill that captures the operating contract, tool boundaries, and escalation rules for Autonomous Release Team.",
+      "activation": "Load when this template starts planning, tool selection, or final response composition.",
+      "instructions": "Confirm the trigger, requester, allowed tools, output contract, and approval gates before taking action. Keep facts source-linked and stop before any irreversible action.",
+      "resources": [
+        "workflow-contract.md",
+        "tool-boundaries.md",
+        "handoff-template.md"
+      ],
+      "scripts": [
+        "validate-approval-gates.ts",
+        "score-workflow-output.ts"
+      ],
+      "riskLevel": "medium"
+    },
+    {
+      "id": "skill-permission-gates",
+      "name": "Permission Gate Skill",
+      "kind": "policy",
+      "description": "Centralizes high-risk action checks for writes, secrets, customer data, billing, deploys, and public communications.",
+      "activation": "Load before calling any write-capable MCP tool or connector.",
+      "instructions": "Classify the action risk, check requester scope, require approval for high-risk calls, and record an audit note.",
+      "resources": [
+        "risk-matrix.md",
+        "data-access-policy.md"
+      ],
+      "scripts": [
+        "classify-action-risk.ts"
+      ],
+      "riskLevel": "high"
+    }
+  ],
+  "mcpServers": [
+    {
+      "id": "mcp-autonomous-release-workspace",
+      "name": "Autonomous Release Team Workspace MCP",
+      "transport": "remote",
+      "description": "Exposes task resources, prompt templates, connector tools, and audit records behind a permission-aware boundary.",
+      "capabilities": [
+        "tools",
+        "resources",
+        "prompts"
+      ],
+      "exposes": [
+        "task.read",
+        "sources.search",
+        "handoff.prompt",
+        "audit.write"
+      ],
+      "authMode": "service-account",
+      "approvalPolicy": "Write actions and external notifications require task-scoped approval.",
+      "riskLevel": "medium"
+    }
+  ]
+}

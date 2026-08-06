@@ -1,0 +1,22 @@
+{
+  "mcpServers": [
+    {
+      "name": "Autonomous Release Team Workspace MCP",
+      "transport": "remote",
+      "capabilities": [
+        "tools",
+        "resources",
+        "prompts"
+      ],
+      "exposes": [
+        "task.read",
+        "sources.search",
+        "handoff.prompt",
+        "audit.write"
+      ],
+      "authMode": "service-account",
+      "approvalPolicy": "Write actions and external notifications require task-scoped approval.",
+      "riskLevel": "medium"
+    }
+  ]
+}

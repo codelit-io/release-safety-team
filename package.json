@@ -1,0 +1,30 @@
+{
+  "name": "codelit-release-safety-team",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Runnable Release Safety Team with a zero-key Sample, bounded GitHub reads, approvals, browser proof, and fail-closed writes.",
+  "scripts": {
+    "dev": "tsx src/agent-workflow/run.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "preview": "node scripts/preview.mjs",
+    "sample": "tsx scripts/sample.ts",
+    "verify": "npm run typecheck && npm test && npm run sample"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^0.115.0",
+    "openai": "^7.1.0",
+    "playwright-core": "^1.60.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.1.2",
+    "tsx": "^4.19.0",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.10"
+  },
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  }
+}
